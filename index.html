@@ -297,6 +297,8 @@ tr.clickable-row:hover td { background: #e0e7ff; }
   <!-- Player results (no hand viewer here) -->
   <div id="player-results" class="hidden">
     <div id="player-actions" style="display:flex;justify-content:flex-end;margin-bottom:0.5rem">
+      <button id="swap-ns-btn" class="btn btn-sm btn-outline hidden" type="button" style="margin-right:0.5rem" onclick="swapCurrentPairSeats('NS')" title="Online entry gives a pair a direction but not who sat where. If you and your partner sat the other way round from the scoring, swap North and South for your pair in this session.">Swap N/S</button>
+      <button id="swap-ew-btn" class="btn btn-sm btn-outline hidden" type="button" style="margin-right:0.5rem" onclick="swapCurrentPairSeats('EW')" title="Online entry gives a pair a direction but not who sat where. If you and your partner sat the other way round from the scoring, swap East and West for your pair in this session.">Swap E/W</button>
       <button id="player-track-btn" class="btn btn-sm btn-outline" type="button"></button>
     </div>
     <div id="player-summary" class="summary"></div>
@@ -934,9 +936,14 @@ function renderSessionSelector() {
       cachedPlayers = derivePlayers(game, currentSessionIdx);
       cachedBoards = deriveBoards(game, currentSessionIdx);
       currentBoard = null;
+      // Stay with the player being viewed when they played this session too,
+      // under however this session spells their name.
+      const keep = currentPlayerName
+        && cachedPlayers.find(p => normalizeName(p) === normalizeName(currentPlayerName));
       currentPlayerName = null;
       hideAll();
-      switchView('players');
+      if (keep) goToPlayer(keep);
+      else switchView('players');
     } catch (e) { showError(e.message); }
     finally { showLoading(false); }
   };
@@ -1259,6 +1266,9 @@ function renderPlayer(data) {
   causeFilter = null;
   document.getElementById('player-results').classList.remove('hidden');
   updateTrackButton();
+  // Offer a seat swap for each direction the player actually sat in.
+  document.getElementById('swap-ns-btn').classList.toggle('hidden', !data.seats.some(s => s === 'N' || s === 'S'));
+  document.getElementById('swap-ew-btn').classList.toggle('hidden', !data.seats.some(s => s === 'E' || s === 'W'));
   const mpColor = mpBandClass(data.avg_matchpoint_pct);
   const partners = data.partners.map(p =>
     `<span class="clickable" onclick="goToPlayer('${esc(p)}')">${p}</span>`
@@ -1317,6 +1327,22 @@ function renderPlayer(data) {
     <td style="white-space:normal;max-width:200px;">${r.notes}</td>
   </tr>`;
   }).join('');
+}
+
+/** Swap the current player and their partner between the two seats of `side`
+ *  for this session (swapPairSeats), keep the change wherever the game is kept
+ *  in this browser, and redraw. Pressing it again swaps them back. */
+async function swapCurrentPairSeats(side) {
+  if (!currentPlayerName) return;
+  try {
+    const game = await loadNormalized();
+    if (!swapPairSeats(game, currentSessionIdx, currentPlayerName, side)) return;
+    flushNormalizedToStorage();
+    saveToEventCache(eventCacheId(game), game).catch(() => {});
+    try { autoSaveTrackedPlayers(game); } catch (e) {}
+    cachedPlayers = derivePlayers(game, currentSessionIdx);
+    await selectPlayer(null, currentPlayerName);
+  } catch (e) { showError(e.message); }
 }
 
 function goToPlayer(name) {

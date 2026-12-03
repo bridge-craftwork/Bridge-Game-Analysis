@@ -902,6 +902,50 @@ function findPlayerSeat(result, normName) {
   return null;
 }
 
+/** Swap a pair's two seats for one session, for when the scoring had them the
+ *  wrong way round. Online entry gives a pair a direction but not who sits
+ *  where, so the scorer's East can really have been West. `side` is 'NS' or
+ *  'EW'; every result in the session where `playerName` sat on that side gets
+ *  its two players exchanged, and the names in its hand-viewer link with them.
+ *  The cards, auction and play stay put: they belong to seats, not people.
+ *  Calling it twice puts things back. Returns how many results changed. */
+function swapPairSeats(game, sessionIdx, playerName, side) {
+  const session = pickSession(game, sessionIdx);
+  if (!session || (side !== 'NS' && side !== 'EW')) return 0;
+  const norm = normalizeName(playerName);
+  let changed = 0;
+  for (const { result } of iterSessionResults(session)) {
+    const pair = side === 'NS' ? result.ns_pair : result.ew_pair;
+    const players = pair?.players;
+    if (!players || players.length !== 2) continue;
+    if (!players.some(p => normalizeName(p.name) === norm)) continue;
+    players.reverse();
+    if (result.handviewer_url) result.handviewer_url = swapLinSeatNames(result.handviewer_url, side);
+    changed++;
+  }
+  return changed;
+}
+
+/** Exchange two names in a BBO hand-viewer link's `pn|S,W,N,E|`: North and
+ *  South for 'NS', West and East for 'EW'. A link without four names is
+ *  returned unchanged. */
+function swapLinSeatNames(url, side) {
+  let u;
+  try { u = new URL(url); } catch (e) { return url; }
+  const lin = u.searchParams.get('lin');
+  if (!lin) return url;
+  const m = /pn\|([^|]*)\|/.exec(lin);
+  if (!m) return url;
+  const names = m[1].split(',');
+  if (names.length !== 4) return url;
+  const [a, b] = side === 'NS' ? [0, 2] : [1, 3];
+  [names[a], names[b]] = [names[b], names[a]];
+  const newLin = lin.replace(m[0], `pn|${names.join(',')}|`);
+  u.searchParams.delete('lin');
+  const rest = u.searchParams.toString();
+  return `${u.origin}${u.pathname}?${rest ? rest + '&' : ''}lin=${encodeURIComponent(newLin)}${u.hash}`;
+}
+
 /** Partner's display name + seat letter from this result, given the player's seat. */
 function partnerOf(result, seat) {
   switch (seat) {
@@ -1435,7 +1479,7 @@ if (typeof module !== 'undefined' && module.exports) {
     // cause analysis
     bidRankOf, bidRank, minOutbidLevel, tricksWord, rustRound, levelOf,
     ddTricksLookup, formatAuctionNote, determineCauseAndNotes, buildCauseContext,
-    findPlayerSeat, partnerOf, playerRole,
+    findPlayerSeat, partnerOf, playerRole, swapPairSeats, swapLinSeatNames,
     // shaping
     handToPBN, dealToPBN, renderParDisplayJS, buildDealInfo, buildResultString,
     buildPlayerPBN, jsAnalyzePlayer, jsAnalyzeBoard,

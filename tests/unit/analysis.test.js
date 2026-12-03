@@ -400,3 +400,52 @@ describe('double-dummy table display', () => {
     assert.equal(A.ddDisplayRows('85b7b', {}), null);
   });
 });
+
+describe('swapping a pair\'s seats', () => {
+  const lin = 'pn|s1,w1,n1,e1|md|3SAKQ,,,|';
+  const url = `https://www.bridgebase.com/tools/handviewer.html?lin=${encodeURIComponent(lin)}`;
+  function swapGame() {
+    const r1 = { ...result({ contract: '3S', declarer: 'E', tricks: 8, score: 50, ew: ['w1', 'e1'] }), handviewer_url: url };
+    const r2 = result({ ns: ['n2', 's2'], ew: ['e2', 'w2'] });
+    const r3 = result({ contract: '2H', declarer: 'W', tricks: 8, score: -110, ew: ['w1', 'e1'] });
+    return game([board(1, [r1, r2]), board(2, [r3])]);
+  }
+  // ew_pair.players is [West, East].
+  const ewNames = (r) => r.ew_pair.players.map((p) => p.name);
+  const linOf = (u) => new URL(u).searchParams.get('lin');
+
+  test('swaps the pair on every board of the session, and only that pair', () => {
+    const g = swapGame();
+    assert.equal(A.swapPairSeats(g, 0, 'e1', 'EW'), 2);
+    const s = g.tournaments[0].events[0].sessions[0];
+    assert.deepEqual(ewNames(s.boards[0].results[0]), ['e1', 'w1']);
+    assert.deepEqual(ewNames(s.boards[1].results[0]), ['e1', 'w1']);
+    assert.deepEqual(ewNames(s.boards[0].results[1]), ['e2', 'w2'], 'another pair is untouched');
+  });
+
+  test('the player\'s seat and role follow the swap', () => {
+    const g = swapGame();
+    const r = g.tournaments[0].events[0].sessions[0].boards[0].results[0];
+    assert.equal(A.findPlayerSeat(r, 'e1'), 'E');
+    A.swapPairSeats(g, 0, 'e1', 'EW');
+    assert.equal(A.findPlayerSeat(r, 'e1'), 'W');
+    assert.equal(A.playerRole(r, 'W'), 'Dummy'); // East declared 3S
+  });
+
+  test('the hand-viewer names move with the players', () => {
+    const g = swapGame();
+    A.swapPairSeats(g, 0, 'w1', 'EW');
+    const r = g.tournaments[0].events[0].sessions[0].boards[0].results[0];
+    assert.equal(linOf(r.handviewer_url), 'pn|s1,e1,n1,w1|md|3SAKQ,,,|');
+    assert.equal(linOf(A.swapLinSeatNames(url, 'NS')), 'pn|n1,w1,s1,e1|md|3SAKQ,,,|');
+  });
+
+  test('swapping twice puts it back; the wrong side changes nothing', () => {
+    const g = swapGame();
+    const before = JSON.stringify(g);
+    A.swapPairSeats(g, 0, 'e1', 'EW');
+    A.swapPairSeats(g, 0, 'e1', 'EW');
+    assert.equal(JSON.stringify(g), before);
+    assert.equal(A.swapPairSeats(g, 0, 'e1', 'NS'), 0);
+  });
+});
